@@ -2043,7 +2043,15 @@ AS_IF([$has_c99_float_ops],
     with --enable-imprecise-c99-float-ops]))])])
 
 ## getentropy
-AC_CHECK_FUNC([getentropy], [AC_DEFINE([HAS_GETENTROPY], [1])])
+# The symbol can be present in the C library without being declared: Android's
+# Bionic only declares getentropy from API level 28. Require both.
+AC_CHECK_DECL([getentropy],
+  [AC_CHECK_FUNC([getentropy], [AC_DEFINE([HAS_GETENTROPY], [1])])],
+  [],
+  [[#include <unistd.h>
+#ifdef __APPLE__
+#include <sys/random.h>
+#endif]])
 
 ## getrusage
 AC_CHECK_FUNC([getrusage], [AC_DEFINE([HAS_GETRUSAGE], [1])])
@@ -2665,7 +2673,24 @@ AC_CHECK_FUNC([getauxval], [AC_DEFINE([HAS_GETAUXVAL], [1])])
 AC_CHECK_HEADER([sys/shm.h],
   [
     AC_DEFINE([HAS_SYS_SHM_H], [1])
-    AC_CHECK_FUNC([shmat], [AC_DEFINE([HAS_SHMAT], [1])])
+    # The test must include <sys/shm.h>: on Termux, it renames shmat to
+    # libandroid_shmat, which is provided by libandroid-shmem.
+    m4_define([OCAML_SHMAT_PROGRAM], [AC_LANG_PROGRAM(
+      [[#include <sys/types.h>
+#include <sys/shm.h>]],
+      [[shmat(0, 0, 0);]])])
+    AC_MSG_CHECKING([how to link shmat])
+    AC_LINK_IFELSE([OCAML_SHMAT_PROGRAM],
+      [AC_MSG_RESULT([no library needed])
+      AC_DEFINE([HAS_SHMAT], [1])],
+      [saved_LIBS="$LIBS"
+      LIBS="-landroid-shmem $LIBS"
+      AC_LINK_IFELSE([OCAML_SHMAT_PROGRAM],
+        [AC_MSG_RESULT([-landroid-shmem])
+        AC_DEFINE([HAS_SHMAT], [1])
+        cclibs="$cclibs -landroid-shmem"],
+        [AC_MSG_RESULT([not available])])
+      LIBS="$saved_LIBS"])
   ])
 
 ## execvpe
